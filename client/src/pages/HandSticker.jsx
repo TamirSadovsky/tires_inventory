@@ -7,7 +7,9 @@ const BACK = "/count/scan"
 export function HandSticker() {
   const navigate = useNavigate()
   const videoRef = useRef(null)
+  const finderRef = useRef(null)
   const streamRef = useRef(null)
+  const zoomRef = useRef(null)
   const [warehouse, setWarehouse] = useState(() => readWarehouse())
   const [photo, setPhoto] = useState("")
   const [quantity, setQuantity] = useState("")
@@ -20,12 +22,15 @@ export function HandSticker() {
     const video = videoRef.current
     let stopped = false
     openCamera(video)
-      .then((stream) => {
+      .then(async (stream) => {
         if (stopped) {
           stopStream(stream)
           return
         }
         streamRef.current = stream
+        const zoom = readHandZoom(stream.getVideoTracks()[0])
+        zoomRef.current = zoom
+        await applyZoom(video, zoom, zoom.value)
       })
       .catch((err) => {
         if (!stopped) setCameraError(err?.message || "המצלמה לא נפתחה")
@@ -62,8 +67,40 @@ export function HandSticker() {
     }
   }, [])
 
+  useEffect(() => {
+    const node = finderRef.current
+    if (!node) return undefined
+    let pinch = null
+    function onStart(event) {
+      if (event.touches.length !== 2 || !zoomRef.current) return
+      pinch = {
+        distance: touchDistance(event.touches),
+        zoom: zoomRef.current.value,
+      }
+    }
+    function onMove(event) {
+      if (!pinch || event.touches.length !== 2) return
+      event.preventDefault()
+      const ratio = touchDistance(event.touches) / pinch.distance
+      applyZoom(videoRef.current, zoomRef.current, pinch.zoom * ratio)
+    }
+    function onEnd() {
+      pinch = null
+    }
+    node.addEventListener("touchstart", onStart, { passive: true })
+    node.addEventListener("touchmove", onMove, { passive: false })
+    node.addEventListener("touchend", onEnd)
+    node.addEventListener("touchcancel", onEnd)
+    return () => {
+      node.removeEventListener("touchstart", onStart)
+      node.removeEventListener("touchmove", onMove)
+      node.removeEventListener("touchend", onEnd)
+      node.removeEventListener("touchcancel", onEnd)
+    }
+  }, [])
+
   function takePhoto() {
-    const frame = captureFrame(videoRef.current)
+    const frame = captureFrame(videoRef.current, zoomRef.current)
     if (!frame) {
       setCameraError("המצלמה עדיין לא מוכנה")
       return
@@ -122,7 +159,7 @@ export function HandSticker() {
         </button>
       </div>
       <div className="panel">
-        <div className="viewfinder">
+        <div className="viewfinder" ref={finderRef} style={{ touchAction: "none" }}>
           <video ref={videoRef} className="scan-video" autoPlay muted playsInline />
           {photo ? <img className="shot" src={photo} alt="המדבקה שצולמה" /> : null}
           {cameraError && !photo ? <div className="viewfinder-idle">{cameraError}</div> : null}
@@ -176,15 +213,28 @@ function changeQuantity(current, delta, setQuantity) {
   setQuantity(next ? String(next) : "")
 }
 
-function captureFrame(video) {
+function captureFrame(video, zoom) {
   const width = video?.videoWidth
   const height = video?.videoHeight
   if (!width || !height) return ""
-  const scale = Math.min(1, 1600 / Math.max(width, height))
+  const zoomFactor = !zoom?.hardware && zoom?.value > 1.01 ? zoom.value : 1
+  const cropWidth = width / zoomFactor
+  const cropHeight = height / zoomFactor
+  const scale = Math.min(1, 1600 / Math.max(cropWidth, cropHeight))
   const canvas = document.createElement("canvas")
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
-  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height)
+  canvas.width = Math.max(1, Math.round(cropWidth * scale))
+  canvas.height = Math.max(1, Math.round(cropHeight * scale))
+  canvas.getContext("2d").drawImage(
+    video,
+    (width - cropWidth) / 2,
+    (height - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  )
   return canvas.toDataURL("image/jpeg", 0.82)
 }
 
@@ -212,4 +262,71 @@ async function openCamera(video) {
 
 function stopStream(stream) {
   stream?.getTracks().forEach((track) => track.stop())
+}
+
+function readHandZoom(track) {
+  const caps = track?.getCapabilities?.() || {}
+  const range = caps.zoom
+  const digital = { min: 1, max: 4, step: 0.1, value: 1, hardware: false, track }
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.max <= range.min + 0.05) {
+    return digital
+  }
+  const limits = { min: range.min, max: Math.min(range.max, 8), step: range.step > 0 ? range.step : 0.1 }
+  return { ...limits, value: clampZoom(1, limits), hardware: true, track }
+}
+
+async function applyZoom(video, state, next) {
+  if (!state) return
+  const request = (state.request || 0) + 1
+  state.request = request
+  const value = clampZoom(next, state)
+  state.value = value
+  if (state.hardware && state.track) {
+    const applied = await applyHardwareZoom(state.track, value)
+    if (request !== state.request) return
+    if (!applied) {
+      state.hardware = false
+      state.min = 1
+      state.max = 4
+      state.step = 0.1
+      state.value = clampZoom(value, state)
+    }
+  }
+  if (!video || request !== state.request) return
+  if (state.hardware) {
+    video.style.transform = ""
+  } else {
+    video.style.transformOrigin = "center center"
+    video.style.transform = state.value > 1.01 ? `scale(${state.value})` : ""
+  }
+}
+
+async function applyHardwareZoom(track, value) {
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: value }] })
+    return true
+  } catch {
+    try {
+      await track.applyConstraints({ zoom: value })
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+function clampZoom(value, range) {
+  const number = Number(value)
+  const safe = Number.isFinite(number) ? number : range.min
+  const clamped = Math.min(range.max, Math.max(range.min, safe))
+  if (!range.step) return clamped
+  const steps = Math.round((clamped - range.min) / range.step)
+  return Math.min(range.max, Math.round((range.min + steps * range.step) * 1000) / 1000)
+}
+
+function touchDistance(touches) {
+  const [first, second] = touches
+  const dx = first.clientX - second.clientX
+  const dy = first.clientY - second.clientY
+  return Math.hypot(dx, dy) || 1
 }
