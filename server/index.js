@@ -192,7 +192,11 @@ app.use("/api", (_req, res) => {
 })
 
 const dist = path.join(root, "client", "dist")
-app.use(express.static(dist))
+app.use(express.static(dist, {
+  setHeaders(res, filePath) {
+    if (filePath.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm")
+  },
+}))
 app.get("*", (req, res) => {
   if (req.path.startsWith("/api")) return
   const index = path.join(dist, "index.html")
