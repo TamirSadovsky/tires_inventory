@@ -6,7 +6,19 @@ const LOCAL_WAREHOUSES = [
 ]
 
 export function createGateway(store) {
-  return sqlConfigured() ? sqlGateway() : localGateway(store)
+  const gateway = sqlConfigured() ? sqlGateway() : localGateway(store)
+  return {
+    ...gateway,
+    recordSavedScan(row) {
+      return store.recordSavedScan(row)
+    },
+    listSavedScans(query) {
+      return store.listSavedScans(query)
+    },
+    clearSavedScans(query) {
+      store.clearSavedScans(query)
+    },
+  }
 }
 
 function localGateway(store) {

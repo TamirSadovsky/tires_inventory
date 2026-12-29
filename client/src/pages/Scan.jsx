@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { buildDescription, parseLoadCode, parseSize } from "../../../shared/tireFields.js"
+import { groupSavedScans, priorForOurId, priorQuantity, savedScanMatches, sortSavedScans } from "../../../shared/savedScans.js"
+import { BackButton } from "../components/BackButton.jsx"
 import { createQrCamera } from "../qrCamera.js"
 import { EXAMPLE_EPREL, api, readWarehouse, saveWarehouse } from "../api.js"
 
 const MISSING = "לא נסרק צמיג או לא הוקלדה כמות במלאי לא ניתן לשמור"
 const SAME_CODE_MS = 2500
-const AFTER_SAVE_MS = 8000
+const AFTER_SAVE_MS = 3500
 const MODES = {
   count: {
     path: "/count/scan",
@@ -14,6 +16,7 @@ const MODES = {
     title: "סריקת QR",
     quantity: "כמות במלאי",
     notice: "הפריט נקלט",
+    duplicateAsk: "להמשיך עם הספירה?",
   },
   in: {
     path: "/in",
@@ -21,6 +24,7 @@ const MODES = {
     title: "קליטה למלאי",
     quantity: "כמות קליטה למלאי",
     notice: "הפריט נקלט",
+    duplicateAsk: "להמשיך עם ההכנסה למלאי?",
   },
   out: {
     path: "/out",
@@ -28,6 +32,7 @@ const MODES = {
     title: "הוצאה ממלאי",
     quantity: "כמות הוצאה מהמלאי",
     notice: "הפריט הוצא",
+    duplicateAsk: "להמשיך עם ההוצאה מהמלאי?",
   },
 }
 
@@ -52,6 +57,8 @@ export function Scan({ mode = "count" }) {
   const gateRef = useRef({ code: "", until: 0, busy: false })
   const savingRef = useRef(false)
   const manualOnRef = useRef(false)
+  const duplicateRef = useRef(null)
+  const savedScansRef = useRef([])
   const scanGeneration = useRef(0)
   const cameraToken = useRef(0)
   const [warehouse, setWarehouse] = useState(() => readWarehouse())
@@ -75,6 +82,9 @@ export function Scan({ mode = "count" }) {
   const [canManual, setCanManual] = useState(false)
   const [makers, setMakers] = useState([])
   const [makerDraft, setMakerDraft] = useState("")
+  const [savedScans, setSavedScans] = useState([])
+  const [listOpen, setListOpen] = useState(false)
+  const [duplicate, setDuplicate] = useState(null)
 
   useEffect(() => {
     startCamera()
@@ -114,6 +124,28 @@ export function Scan({ mode = "count" }) {
   useEffect(() => {
     manualOnRef.current = manualOn
   }, [manualOn])
+
+  useEffect(() => {
+    duplicateRef.current = duplicate
+  }, [duplicate])
+
+  useEffect(() => {
+    savedScansRef.current = savedScans
+  }, [savedScans])
+
+  useEffect(() => {
+    if (!warehouse?.id) return undefined
+    let active = true
+    api
+      .savedScans(mode, warehouse.id)
+      .then((data) => {
+        if (active) setSavedScans(data.scans || [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [mode, warehouse?.id])
 
   useEffect(() => {
     if (!notice) return undefined
@@ -237,7 +269,7 @@ export function Scan({ mode = "count" }) {
     if (!trimmed) return
     const gate = gateRef.current
     const now = Date.now()
-    if (gate.busy || (gate.code === trimmed && now < gate.until)) return
+    if (duplicateRef.current || gate.busy || (gate.code === trimmed && now < gate.until)) return
     const generation = scanGeneration.current
     gate.busy = true
     gate.code = trimmed
@@ -249,13 +281,22 @@ export function Scan({ mode = "count" }) {
     try {
       const data = await api.preview(trimmed)
       if (generation !== scanGeneration.current) return
+      const scans = await refreshSavedScans()
+      if (generation !== scanGeneration.current) return
+      const prior = priorForOurId(scans, data.tire?.ourId)
       gate.code = trimmed
       gate.until = Number.POSITIVE_INFINITY
       setCode(trimmed)
       setDraft(trimmed)
-      setTire(data.tire)
       setManualOn(false)
       setQuantity("")
+      if (prior.length) {
+        setTire(null)
+        setDuplicate({ tire: data.tire, code: trimmed, prior })
+        return
+      }
+      setDuplicate(null)
+      setTire(data.tire)
     } catch (err) {
       if (generation !== scanGeneration.current) return
       gate.until = Date.now() + SAME_CODE_MS
@@ -270,6 +311,20 @@ export function Scan({ mode = "count" }) {
       if (generation !== scanGeneration.current) return
       gate.busy = false
       setBusy("")
+    }
+  }
+
+  async function refreshSavedScans() {
+    const warehouseId = warehouse?.id
+    if (!warehouseId) return savedScansRef.current
+    try {
+      const data = await api.savedScans(mode, warehouseId)
+      const scans = data.scans || []
+      savedScansRef.current = scans
+      setSavedScans(scans)
+      return scans
+    } catch {
+      return savedScansRef.current
     }
   }
 
@@ -289,7 +344,27 @@ export function Scan({ mode = "count" }) {
     setError("")
     setNotice("")
     setBusy("")
+    setDuplicate(null)
     window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  function continueDuplicate() {
+    if (!duplicate) return
+    setTire(duplicate.tire)
+    setCode(duplicate.code)
+    setDraft(duplicate.code)
+    setQuantity("")
+    setDuplicate(null)
+    gateRef.current.code = duplicate.code
+    gateRef.current.until = Number.POSITIVE_INFINITY
+  }
+
+  function cancelDuplicate() {
+    const scanned = duplicate?.code || ""
+    clearScan()
+    if (!scanned) return
+    gateRef.current.code = scanned
+    gateRef.current.until = Date.now() + SAME_CODE_MS
   }
 
   async function openManual() {
@@ -355,8 +430,16 @@ export function Scan({ mode = "count" }) {
       ...(manualOn ? { manual: { ...manual, ourId: manualOurId } } : { code }),
     }
     try {
-      if (mode === "count") await api.saveCount(payload)
-      else await api.saveMovement({ ...payload, direction: mode })
+      const saved = mode === "count"
+        ? await api.saveCount(payload)
+        : await api.saveMovement({ ...payload, direction: mode })
+      if (saved.savedScan) {
+        setSavedScans((current) => {
+          const next = [saved.savedScan, ...current.filter((item) => item.id !== saved.savedScan.id)]
+          savedScansRef.current = next
+          return next
+        })
+      }
       gateRef.current.code = code || manualOurId
       gateRef.current.until = Date.now() + AFTER_SAVE_MS
       setTire(null)
@@ -410,15 +493,17 @@ export function Scan({ mode = "count" }) {
     : ""
 
   return (
-    <section className={ready ? "scan-page has-save" : "scan-page"}>
+    <section className={`${ready ? "scan-page has-save" : "scan-page"}${savedScans.length ? " has-saved" : ""}`}>
       <div className="scan-head">
-        <button type="button" className="text-back" onClick={() => navigate(flow.back)}>חזרה</button>
+        <div className="scan-title-row">
+          <BackButton onClick={() => navigate(flow.back)} />
+          <h1>{flow.title}</h1>
+        </div>
         {mode === "count" ? (
-          <button type="button" className="button ghost big" onClick={() => navigate("/count/hand")}>
+          <button type="button" className="button ghost scan-manual" onClick={() => navigate("/count/hand")}>
             הכנס ידנית - ללא QR Code
           </button>
         ) : null}
-        <h1>{flow.title}</h1>
         <button
           type="button"
           className="warehouse-field"
@@ -428,7 +513,23 @@ export function Scan({ mode = "count" }) {
           <strong>{warehouse?.description || "בחירה"}</strong>
         </button>
       </div>
+      {savedScans.length ? (
+        <SavedScans
+          scans={savedScans}
+          open={listOpen}
+          onToggle={() => setListOpen((current) => !current)}
+        />
+      ) : null}
       {notice ? <p className="notice" role="status">{notice}</p> : null}
+      {duplicate ? (
+        <DuplicateScan
+          tire={duplicate.tire}
+          prior={duplicate.prior}
+          ask={flow.duplicateAsk}
+          onContinue={continueDuplicate}
+          onCancel={cancelDuplicate}
+        />
+      ) : null}
       <div className="scan-grid">
         <div className="panel">
           <div className="viewfinder" ref={finderRef}>
@@ -450,24 +551,28 @@ export function Scan({ mode = "count" }) {
             {cameraOn ? (
               <div className="viewfinder-status" role="status">{busy === "read" ? "מעבד נתונים" : "סורק"}</div>
             ) : (
-              <div className="viewfinder-idle">{cameraStarting ? "פותח מצלמה" : "המצלמה כבויה"}</div>
+              <div className="viewfinder-idle">
+                {cameraStarting ? (
+                  <span>פותח מצלמה</span>
+                ) : (
+                  <button type="button" className="button primary viewfinder-open" onClick={startCamera}>
+                    פתח מצלמה
+                  </button>
+                )}
+              </div>
             )}
           </div>
           {cameraError ? <p className="form-error">{cameraError}</p> : null}
-          <div className="row-actions">
-            {cameraOn ? (
-              <>
-                <button type="button" className="button ghost big" onClick={stopCamera}>עצור מצלמה</button>
-                {torchReady ? (
-                  <button type="button" className="button ghost big" onClick={toggleTorch}>
-                    {torchOn ? "כבה פנס" : "הדלק פנס"}
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <button type="button" className="button primary big" onClick={startCamera}>פתח מצלמה</button>
-            )}
-          </div>
+          {cameraOn ? (
+            <div className="row-actions">
+              <button type="button" className="button ghost big" onClick={stopCamera}>עצור מצלמה</button>
+              {torchReady ? (
+                <button type="button" className="button ghost big" onClick={toggleTorch}>
+                  {torchOn ? "כבה פנס" : "הדלק פנס"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           <form className="stack" onSubmit={(event) => { event.preventDefault(); readCode(draft) }}>
             <label>
               הדבקת קישור QR
@@ -635,6 +740,115 @@ function touchDistance(touches) {
   const dx = first.clientX - second.clientX
   const dy = first.clientY - second.clientY
   return Math.hypot(dx, dy) || 1
+}
+
+function SavedScans({ scans, open, onToggle }) {
+  const [query, setQuery] = useState("")
+  const [sortBy, setSortBy] = useState("recent")
+  const listRef = useRef(null)
+  const groups = groupSavedScans(scans)
+  const last = groups[0]
+  const visible = sortSavedScans(
+    groups.filter((item) => savedScanMatches(item, query)),
+    sortBy,
+  )
+  useEffect(() => {
+    if (!open) {
+      setQuery("")
+      setSortBy("recent")
+    }
+  }, [open])
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [sortBy, query, open])
+  return (
+    <div className="saved-scans">
+      <button type="button" className="saved-bar" onClick={onToggle} aria-expanded={open}>
+        <span className="saved-bar-top">
+          <span className="saved-last-label">נקלט אחרון</span>
+          <span className="saved-count">{groups.length} סוגים</span>
+          <span className="saved-toggle">רשימה מלאה</span>
+        </span>
+        <span className="saved-bar-main">
+          <strong>{last.manufacturerName || "צמיג"}</strong>
+          <span className="saved-qty">×{last.quantity}</span>
+        </span>
+        <span className="saved-bar-desc">{last.description || last.size || "בלי תיאור"}</span>
+      </button>
+      {open ? (
+        <div className="saved-full" role="dialog" aria-modal="true" aria-labelledby="saved-full-title">
+          <div className="saved-full-card">
+            <div className="saved-full-head">
+              <h2 id="saved-full-title">רשימה מלאה · {groups.length} סוגים</h2>
+              <button type="button" className="button ghost" onClick={onToggle}>סגור</button>
+            </div>
+            <label className="saved-search">
+              חיפוש ברשימה
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="יצרן, מידה או תיאור"
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
+            </label>
+            <div className="saved-sort" role="group" aria-label="מיון הרשימה">
+              <button type="button" className={sortBy === "recent" ? "is-on" : ""} onClick={() => setSortBy("recent")}>לפי סריקה</button>
+              <button type="button" className={sortBy === "manufacturer" ? "is-on" : ""} onClick={() => setSortBy("manufacturer")}>לפי יצרן</button>
+              <button type="button" className={sortBy === "description" ? "is-on" : ""} onClick={() => setSortBy("description")}>לפי תיאור</button>
+            </div>
+            <div className="saved-sheet-list" ref={listRef}>
+              {visible.length ? visible.map((item) => (
+                <article key={item.key} className="saved-row">
+                  <div>
+                    <strong>{item.manufacturerName || "צמיג"}</strong>
+                    <p>
+                      {item.description}
+                      {item.times > 1 ? ` · נשמר ${item.times} פעמים` : ""}
+                    </p>
+                  </div>
+                  <div className="saved-row-side">
+                    <strong>×{item.quantity}</strong>
+                    <span>{formatWhen(item.createdAt)}</span>
+                  </div>
+                </article>
+              )) : <p className="saved-empty">אין צמיג שמתאים לחיפוש</p>}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function DuplicateScan({ tire, prior, ask, onContinue, onCancel }) {
+  const quantity = priorQuantity(prior)
+  const times = prior.length
+  return (
+    <div className="confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="duplicate-title">
+      <div className="confirm-card">
+        <h2 id="duplicate-title">סרקת כבר את הצמיג הזה</h2>
+        <p className="duplicate-tire">
+          <strong>{tire.manufacturerName}</strong>
+          <span dir="ltr">{[tire.size, tire.degem].filter(Boolean).join(" · ")}</span>
+        </p>
+        <p>
+          {times > 1
+            ? `כבר נשמר ${times} פעמים, סה״כ כמות ${quantity}.`
+            : `כבר נשמרה כמות ${quantity}.`}
+        </p>
+        <p>{ask}</p>
+        <button type="button" className="button primary big" onClick={onContinue}>כן, להמשיך</button>
+        <button type="button" className="button ghost big" onClick={onCancel}>ביטול</button>
+      </div>
+    </div>
+  )
+}
+
+function formatWhen(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ""
+  return date.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })
 }
 
 function Field({ label, value, ltr = false }) {

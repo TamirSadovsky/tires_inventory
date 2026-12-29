@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { BackButton } from "../components/BackButton.jsx"
 import { api, readWarehouse, saveWarehouse } from "../api.js"
 
 const BACK = "/count/scan"
@@ -147,8 +148,10 @@ export function HandSticker() {
   return (
     <section className="scan-page has-save">
       <div className="scan-head">
-        <button type="button" className="text-back" onClick={() => navigate(BACK)}>חזרה</button>
-        <h1>צילום מדבקה</h1>
+        <div className="scan-title-row">
+          <BackButton onClick={() => navigate(BACK)} />
+          <h1>צילום מדבקה</h1>
+        </div>
         <button
           type="button"
           className="warehouse-field"
