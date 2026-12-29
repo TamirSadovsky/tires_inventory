@@ -33,6 +33,8 @@ export const api = {
     request("/api/manufacturers", { method: "POST", body: JSON.stringify({ name }) }),
   startCount: (mode) => request("/api/counts", { method: "POST", body: JSON.stringify({ mode }) }),
   preview: (code) => request("/api/preview", { method: "POST", body: JSON.stringify({ code }) }),
+  savedScans: (kind, warehouseId) =>
+    request(`/api/saved-scans?kind=${encodeURIComponent(kind)}&warehouseId=${encodeURIComponent(warehouseId)}`),
   saveCount: (payload) => request("/api/sfira", { method: "POST", body: JSON.stringify(payload) }),
   saveMovement: (payload) => request("/api/inout", { method: "POST", body: JSON.stringify(payload) }),
   saveHandSticker: (payload) => request("/api/hand-sticker", { method: "POST", body: JSON.stringify(payload) }),

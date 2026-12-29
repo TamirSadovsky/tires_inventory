@@ -58,7 +58,23 @@ export async function saveInventory({ kind, code, manual, warehouseId, quantity,
   } else {
     await gateway.insertSfira(sfiraRow(tire, clientId, house.id, qty))
   }
-  return { tire, warehouse: house, quantity: qty }
+  let savedScan = null
+  try {
+    savedScan = gateway.recordSavedScan({
+      clientId,
+      kind,
+      warehouseId: house.id,
+      ourId: tire.ourId || "",
+      manufacturerName: tire.manufacturerName,
+      degem: tire.degem,
+      size: tire.size,
+      description: tire.description,
+      quantity: qty,
+    })
+  } catch (error) {
+    console.error(error)
+  }
+  return { tire, warehouse: house, quantity: qty, savedScan }
 }
 
 async function scannedTire(code, gateway) {

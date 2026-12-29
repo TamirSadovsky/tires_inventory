@@ -122,7 +122,27 @@ export function createSqliteStore(file) {
       warehouse_id INTEGER,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS saved_scans (
+      id INTEGER PRIMARY KEY,
+      client_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      warehouse_id INTEGER NOT NULL,
+      our_id TEXT NOT NULL,
+      manufacturer_name TEXT,
+      degem TEXT,
+      size TEXT,
+      quantity INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_saved_scans_lookup
+      ON saved_scans(client_id, kind, warehouse_id, id);
   `)
+  const savedScanColumns = db.prepare("PRAGMA table_info(saved_scans)").all()
+  if (!savedScanColumns.some((column) => column.name === "description")) {
+    db.exec("ALTER TABLE saved_scans ADD COLUMN description TEXT")
+  }
 
   const findUser = db.prepare("SELECT * FROM users WHERE username = ?")
   const countUsers = db.prepare("SELECT COUNT(*) AS count FROM users")
@@ -209,6 +229,23 @@ export function createSqliteStore(file) {
   const listHandPhotos = db.prepare("SELECT * FROM local_hand_photos ORDER BY id")
   const deleteMarkedHandPhotos = db.prepare(
     "DELETE FROM local_hand_photos WHERE set_on_local_app = 1",
+  )
+  const insertSavedScan = db.prepare(`
+    INSERT INTO saved_scans (
+      client_id, kind, warehouse_id, our_id, manufacturer_name, degem, size, description, quantity, created_at
+    ) VALUES (
+      @clientId, @kind, @warehouseId, @ourId, @manufacturerName, @degem, @size, @description, @quantity, @createdAt
+    )
+  `)
+  const listSavedScans = db.prepare(`
+    SELECT id, our_id, manufacturer_name, degem, size, description, quantity, created_at
+    FROM saved_scans
+    WHERE client_id = ? AND kind = ? AND warehouse_id = ?
+    ORDER BY id DESC
+    LIMIT 200
+  `)
+  const clearSavedScans = db.prepare(
+    "DELETE FROM saved_scans WHERE client_id = ? AND kind = ?",
   )
   const insertSfira = db.prepare(`
     INSERT INTO local_sfira (
@@ -306,6 +343,46 @@ export function createSqliteStore(file) {
         createdAt: now(),
       })
       return { id: Number(result.lastInsertRowid) }
+    },
+    recordSavedScan(row) {
+      const createdAt = now()
+      const result = insertSavedScan.run({
+        clientId: row.clientId,
+        kind: row.kind,
+        warehouseId: row.warehouseId,
+        ourId: String(row.ourId || "").trim(),
+        manufacturerName: row.manufacturerName || "",
+        degem: row.degem || "",
+        size: row.size || "",
+        description: row.description || "",
+        quantity: row.quantity,
+        createdAt,
+      })
+      return {
+        id: Number(result.lastInsertRowid),
+        ourId: String(row.ourId || "").trim(),
+        manufacturerName: row.manufacturerName || "",
+        degem: row.degem || "",
+        size: row.size || "",
+        description: row.description || "",
+        quantity: row.quantity,
+        createdAt,
+      }
+    },
+    listSavedScans({ clientId, kind, warehouseId }) {
+      return listSavedScans.all(clientId, kind, warehouseId).map((row) => ({
+        id: row.id,
+        ourId: row.our_id || "",
+        manufacturerName: row.manufacturer_name || "",
+        degem: row.degem || "",
+        size: row.size || "",
+        description: row.description || "",
+        quantity: row.quantity,
+        createdAt: row.created_at,
+      }))
+    },
+    clearSavedScans({ clientId, kind }) {
+      clearSavedScans.run(clientId, kind)
     },
   }
 }

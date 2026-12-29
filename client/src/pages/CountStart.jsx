@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { BackButton } from "../components/BackButton.jsx"
 import { api } from "../api.js"
 
 export function CountStart() {
@@ -22,9 +23,13 @@ export function CountStart() {
 
   return (
     <section className="narrow">
-      <button type="button" className="text-back" onClick={() => navigate("/")}>חזרה לבית</button>
-      <p className="eyebrow">ספירת מלאי</p>
-      <h1>ספירת מלאי</h1>
+      <div className="scan-title-row">
+        <BackButton onClick={() => navigate("/")} label="חזרה לבית" />
+        <div>
+          <p className="eyebrow">ספירת מלאי</p>
+          <h1>ספירת מלאי</h1>
+        </div>
+      </div>
       <div className="choice-grid">
         <button type="button" className="button primary big" disabled={Boolean(busy)} onClick={() => choose("new")}>
           {busy === "new" ? "פותח…" : "ספירה חדשה"}

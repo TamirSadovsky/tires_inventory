@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
+import { BackButton } from "../components/BackButton.jsx"
 import { api, readWarehouse, saveWarehouse } from "../api.js"
 
 export function Warehouse() {
@@ -37,9 +38,13 @@ export function Warehouse() {
 
   return (
     <section className="narrow">
-      <button type="button" className="text-back" onClick={() => navigate(back)}>חזרה</button>
-      <p className="eyebrow">מחסן</p>
-      <h1>בחרו מחסן</h1>
+      <div className="scan-title-row">
+        <BackButton onClick={() => navigate(back)} />
+        <div>
+          <p className="eyebrow">מחסן</p>
+          <h1>בחרו מחסן</h1>
+        </div>
+      </div>
       <p className="lead">ברירת המחדל היא המחסן הראשי.</p>
       <form onSubmit={onSubmit} className="stack">
         <label>

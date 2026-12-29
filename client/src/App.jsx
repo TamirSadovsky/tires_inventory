@@ -45,10 +45,10 @@ function RequireAuth({ children }) {
 
   if (state === undefined) return <p className="boot">טוען…</p>
   if (!state) return <Navigate to="/login" replace />
-  return <Shell user={state.user} mode={state.mode}>{children}</Shell>
+  return <Shell user={state.user}>{children}</Shell>
 }
 
-function Shell({ user, mode, children }) {
+function Shell({ user, children }) {
   const navigate = useNavigate()
 
   async function logout() {
@@ -72,9 +72,6 @@ function Shell({ user, mode, children }) {
           <button type="button" onClick={logout}>יציאה</button>
         </div>
       </header>
-      {mode === "local" ? (
-        <p className="local-banner">מצב מקומי. השמירה תעבור לשרת ה-SQL ברגע שהחיבור יופעל.</p>
-      ) : null}
       <main>{children}</main>
     </div>
   )

@@ -96,7 +96,10 @@ app.get("/api/warehouses", auth.requireUser.bind(auth), async (req, res) => {
 app.post("/api/counts", auth.requireUser.bind(auth), async (req, res) => {
   const mode = req.body?.mode === "new" ? "new" : "continue"
   try {
-    if (mode === "new") await gateway.startCount(req.user.clientId)
+    if (mode === "new") {
+      await gateway.startCount(req.user.clientId)
+      gateway.clearSavedScans({ clientId: req.user.clientId, kind: "count" })
+    }
     res.json({ ok: true, mode })
   } catch (error) {
     sendError(res, error)
@@ -119,6 +122,22 @@ app.post("/api/manufacturers", auth.requireUser.bind(auth), async (req, res) => 
   } catch (error) {
     sendError(res, error)
   }
+})
+
+app.get("/api/saved-scans", auth.requireUser.bind(auth), (req, res) => {
+  const kind = String(req.query.kind || "")
+  const warehouseId = Number(req.query.warehouseId)
+  if (!["count", "in", "out"].includes(kind) || !Number.isInteger(warehouseId)) {
+    res.status(400).json({ error: "צריך מחסן וסוג פעולה" })
+    return
+  }
+  res.json({
+    scans: gateway.listSavedScans({
+      clientId: req.user.clientId,
+      kind,
+      warehouseId,
+    }),
+  })
 })
 
 app.post("/api/preview", auth.requireUser.bind(auth), async (req, res) => {
