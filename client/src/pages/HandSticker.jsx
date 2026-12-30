@@ -146,7 +146,7 @@ export function HandSticker() {
   }
 
   return (
-    <section className="scan-page has-save">
+    <section className="scan-page has-save hand-page">
       <div className="scan-head">
         <div className="scan-title-row">
           <BackButton onClick={() => navigate(BACK)} />
@@ -166,10 +166,19 @@ export function HandSticker() {
           <video ref={videoRef} className="scan-video" autoPlay muted playsInline />
           {photo ? <img className="shot" src={photo} alt="המדבקה שצולמה" /> : null}
           {cameraError && !photo ? <div className="viewfinder-idle">{cameraError}</div> : null}
+          {photo ? (
+            <button type="button" className="shutter-retake" onClick={() => setPhoto("")} disabled={busy}>
+              <CameraIcon />
+              צלם שוב
+            </button>
+          ) : (
+            <button type="button" className="shutter" onClick={takePhoto} disabled={busy} aria-label="צלם">
+              <span className="shutter-core">
+                <CameraIcon />
+              </span>
+            </button>
+          )}
         </div>
-        <button type="button" className="button primary big" onClick={takePhoto} disabled={busy}>
-          צלם
-        </button>
       </div>
       <form className="save-dock" onSubmit={onConfirm}>
         <div className="qty-block">
@@ -208,6 +217,21 @@ export function HandSticker() {
         </div>
       ) : null}
     </section>
+  )
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" strokeWidth="2" />
+    </svg>
   )
 }
 
