@@ -229,6 +229,51 @@ input[readonly] { background: #f7f4ee; }
   height: 100%;
   object-fit: cover;
 }
+.shutter, .shutter-retake {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 0.8rem;
+  transform: translateX(-50%);
+  margin: 0;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  -webkit-tap-highlight-color: transparent;
+}
+.shutter {
+  width: 72px;
+  height: 72px;
+  padding: 4px;
+  border: 4px solid #fff;
+  background: rgba(0, 0, 0, 0.35);
+}
+.shutter-core {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--green);
+  transition: transform 0.1s ease;
+}
+.shutter:active .shutter-core { transform: scale(0.88); }
+.shutter svg { width: 28px; height: 28px; display: block; }
+.shutter-retake {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 48px;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid #fff;
+  background: rgba(32, 28, 24, 0.82);
+  color: #fff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.shutter-retake svg { width: 22px; height: 22px; display: block; }
+.shutter:focus-visible, .shutter-retake:focus-visible { outline: 3px solid #f2c14e; outline-offset: 3px; }
+.hand-page .viewfinder-idle { padding-bottom: 6rem; text-align: center; }
 .missing-photo {
   display: grid;
   gap: 0.35rem;
@@ -493,6 +538,46 @@ input[readonly] { background: #f7f4ee; }
   .qty { grid-template-columns: 56px 1fr 56px; }
   .qty button, .qty input { min-height: 56px; }
   main { padding-top: 0.55rem; }
+  /* The sticker camera fills the space between the header and the quantity dock. */
+  .app-shell:has(.hand-page) {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  .app-shell:has(.hand-page) .topbar { flex: none; }
+  main:has(> .hand-page) {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .scan-page.hand-page {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+  }
+  .hand-page .scan-head { flex: none; }
+  .hand-page .panel {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 0.45rem;
+  }
+  .hand-page .viewfinder {
+    flex: 1 0 150px;
+    height: 150px;
+    min-height: 150px;
+  }
+  .hand-page .missing-photo .row-actions { grid-template-columns: 1fr 1fr; }
+  .hand-page .missing-photo .button { min-height: 44px; padding: 0.45rem 0.6rem; }
+  .hand-page .scan-video { position: absolute; inset: 0; }
+  .hand-page .save-dock {
+    position: sticky;
+    flex: none;
+    margin: 0 -0.75rem;
+  }
 }
 @media (min-width: 720px) {
   h1 { font-size: clamp(1.7rem, 3vw, 2.3rem); }
@@ -511,9 +596,14 @@ input[readonly] { background: #f7f4ee; }
   .panel { padding: 1rem; }
   .wait-copy { min-height: 180px; }
 }
+@media (min-width: 720px) and (max-width: 859px) {
+  .scan-page.hand-page .viewfinder { height: 150px; min-height: 150px; }
+  .hand-page .save-dock { margin: 0 -1.75rem; }
+}
 @media (min-width: 860px) {
   .scan-grid { grid-template-columns: 0.9fr 1.1fr; align-items: start; }
   .scan-page.has-save { padding-bottom: 0; }
+  .scan-page.hand-page .viewfinder { height: clamp(260px, calc(100dvh - 27rem), 560px); }
   .save-dock {
     position: static;
     border: 0;
